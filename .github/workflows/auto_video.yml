@@ -2,8 +2,8 @@ name: Auto Facebook AI Video
 
 on:
   schedule:
-    # Protidin sokal 10ta (04:30 UTC) ar bikel 5ta (11:30 UTC) IST
-    - cron: '30 4,11 * * *'
+    # Daily 4 times: 9:30 AM, 1:30 PM, 5:30 PM, 9:30 PM IST
+    - cron: '0 4,8,12,16 * * *'
   workflow_dispatch:
 
 jobs:
