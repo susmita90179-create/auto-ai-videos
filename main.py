@@ -1,31 +1,62 @@
 import os
+import random
 import asyncio
 import requests
 import edge_tts
 from google import genai
 from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
 
+INTERNATIONAL_COUNTRIES = [
+    "USA", "UK", "Canada", "Australia", "Dubai (UAE)", "Singapore", "Germany"
+]
+
+INDIAN_CITIES = [
+    "Kolkata", "Delhi", "Mumbai", "Bangalore", "Pune", "Chennai", "Hyderabad", "Guwahati"
+]
+
+HINDI_VOICES = [
+    "hi-IN-MadhurNeural",  # Male Voice
+    "hi-IN-SwaraNeural"    # Female Voice
+]
+
 def generate_script():
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    
+    service_type = random.choice(["International", "Domestic"])
+    if service_type == "International":
+        destination = random.choice(INTERNATIONAL_COUNTRIES)
+    else:
+        destination = random.choice(INDIAN_CITIES)
+
     prompt = (
-        "বাংলায় একটি আকর্ষণীয় ৩০ সেকেন্ডের মোটিভেশনাল বা অজানা ফ্যাক্টস নিয়ে শর্ট ভিডিওর স্ক্রিপ্ট লেখো। "
-        "শুধুমাত্র বলার কথাগুলো দেবে, কোনো হেডিং বা ইমোজি দেবে না।"
+        f"सिलीगुड़ी की 'Vegah Express' कूरियर सर्विस के लिए हिंदी में एक आकर्षक 25-30 सेकंड की "
+        f"शॉर्ट वीडियो स्क्रिप्ट लिखो। आज का टॉपिक: सिलीगुड़ी से {destination} के लिए {service_type} पार्सल या बल्क शिपमेंट भेजना। "
+        f"स्क्रिप्ट में जरूर बताओ कि हमारे यहाँ फ्री पिकअप (Free Pickup), सेफ पैकिंग (Packing Facility), "
+        f"और फास्ट प्रायोरिटी डिलीवरी की सुविधा है। "
+        f"आखिर में संपर्क करने के लिए फोन नंबर 9144515974 साफ-साफ बोलो। "
+        f"सिर्फ बोलने वाली लाइनें लिखो, कोई हेडिंग, स्टार या इमोजी मत दो।"
     )
     response = client.models.generate_content(
         model="gemini-2.5-flash",
         contents=prompt
     )
-    return response.text.strip()
+    return response.text.strip(), destination, service_type
 
 async def generate_voice(text, output_file="voice.mp3"):
-    communicate = edge_tts.Communicate(text, voice="bn-IN-BashkarNeural")
+    chosen_voice = random.choice(HINDI_VOICES)
+    print(f"Selected voice: {chosen_voice}")
+    communicate = edge_tts.Communicate(text, voice=chosen_voice)
     await communicate.save(output_file)
 
-def download_background_video(query="nature", output_file="bg.mp4"):
+def download_background_video(output_file="bg.mp4"):
     api_key = os.environ["PIXABAY_API_KEY"]
-    url = f"https://pixabay.com/api/videos/?key={api_key}&q={query}&per_page=5"
+    query = random.choice(["cargo", "airplane", "delivery", "shipping", "logistics", "warehouse"])
+    url = f"https://pixabay.com/api/videos/?key={api_key}&q={query}&per_page=10"
     res = requests.get(url).json()
-    video_url = res["hits"][0]["videos"]["medium"]["url"]
+    
+    hits = res.get("hits", [])
+    chosen_video = random.choice(hits)
+    video_url = chosen_video["videos"]["medium"]["url"]
     
     with requests.get(video_url, stream=True) as r:
         with open(output_file, "wb") as f:
@@ -53,13 +84,13 @@ def upload_to_facebook(video_path, description):
 
 def main():
     print("Script toiri hochhe...")
-    script = generate_script()
+    script, destination, service_type = generate_script()
 
     print("Voice toiri hochhe...")
     asyncio.run(generate_voice(script))
 
     print("Background video download hochhe...")
-    download_background_video("nature")
+    download_background_video()
 
     print("Video render hochhe...")
     audio = AudioFileClip("voice.mp3")
@@ -79,7 +110,13 @@ def main():
     final_video.write_videofile(output_path, fps=24, codec="libx264", audio_codec="aac")
     
     print("Facebook Page-e upload hochhe...")
-    caption = f"{script[:100]}... #motivation #bangla #facts #reels"
+    caption = (
+        f"Siliguri se {destination} ke liye {service_type} Courier Service - Vegah Express!\n"
+        f"Free Pickup | Safe Packing | Fast Priority Delivery\n"
+        f"Call/WhatsApp: 9144515974\n"
+        f"Track your parcel: vegahex.info/track\n"
+        f"#VegahExpress #SiliguriCourier #CourierService #Siliguri #{destination.replace(' ', '')}"
+    )
     upload_to_facebook(output_path, caption)
 
 if __name__ == "__main__":
