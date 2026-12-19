@@ -3,8 +3,15 @@ import random
 import asyncio
 import requests
 import edge_tts
+from PIL import Image, ImageDraw, ImageFont
 from google import genai
-from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
+from moviepy.editor import (
+    VideoFileClip,
+    AudioFileClip,
+    ImageClip,
+    CompositeVideoClip,
+    concatenate_videoclips,
+)
 
 INTERNATIONAL_COUNTRIES = [
     "USA", "UK", "Canada", "Australia", "Dubai (UAE)", "Singapore", "Germany"
@@ -18,6 +25,72 @@ HINDI_VOICES = [
     "hi-IN-MadhurNeural",  # Male Voice
     "hi-IN-SwaraNeural"    # Female Voice
 ]
+
+def get_font(size):
+    font_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+    ]
+    for path in font_paths:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+def create_overlay_image(destination, output_file="overlay.png"):
+    width, height = 1080, 1920
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    # --- TOP BRANDING BANNER ---
+    draw.rounded_rectangle(
+        [(110, 130), (970, 310)],
+        radius=30,
+        fill=(15, 23, 42, 220),
+        outline=(250, 204, 21, 255),
+        width=6,
+    )
+
+    brand_font = get_font(66)
+    sub_font = get_font(30)
+
+    brand_text = "VEGAH EXPRESS"
+    bbox = draw.textbbox((0, 0), brand_text, font=brand_font)
+    tw = bbox[2] - bbox[0]
+    draw.text(((width - tw) / 2, 152), brand_text, font=brand_font, fill=(250, 204, 21, 255))
+
+    sub_text = f"SILIGURI TO {destination.upper()} COURIER"
+    bbox2 = draw.textbbox((0, 0), sub_text, font=sub_font)
+    tw2 = bbox2[2] - bbox2[0]
+    draw.text(((width - tw2) / 2, 240), sub_text, font=sub_font, fill=(255, 255, 255, 255))
+
+    # --- BOTTOM EYE-CATCHING PHONE NUMBER BOX ---
+    draw.rounded_rectangle(
+        [(80, 1350), (1000, 1640)],
+        radius=35,
+        fill=(220, 38, 38, 240),
+        outline=(255, 255, 255, 255),
+        width=7,
+    )
+
+    cta_font = get_font(34)
+    phone_font = get_font(96)
+    feat_font = get_font(28)
+
+    cta_text = "CALL / WHATSAPP FOR FREE PICKUP"
+    b1 = draw.textbbox((0, 0), cta_text, font=cta_font)
+    draw.text(((width - (b1[2] - b1[0])) / 2, 1380), cta_text, font=cta_font, fill=(254, 240, 138, 255))
+
+    phone_text = "9144515974"
+    b2 = draw.textbbox((0, 0), phone_text, font=phone_font)
+    draw.text(((width - (b2[2] - b2[0])) / 2, 1438), phone_text, font=phone_font, fill=(255, 255, 255, 255))
+
+    feat_text = "Safe Packing  |  Fast Delivery  |  vegahex.info"
+    b3 = draw.textbbox((0, 0), feat_text, font=feat_font)
+    draw.text(((width - (b3[2] - b3[0])) / 2, 1572), feat_text, font=feat_font, fill=(255, 255, 255, 235))
+
+    img.save(output_file)
+    return output_file
 
 def generate_script():
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
@@ -106,8 +179,12 @@ def main():
     print("Background videos download hochhe...")
     video_files = download_background_videos(num_clips=4)
 
+    print("Overlay banner toiri hochhe...")
+    overlay_path = create_overlay_image(destination)
+
     print("Video render hochhe...")
     audio = AudioFileClip("voice.mp3")
+    target_w, target_h = 1080, 1920
     
     clips = []
     total_dur = 0
@@ -115,15 +192,22 @@ def main():
     while total_dur < audio.duration:
         file_path = video_files[idx % len(video_files)]
         clip = VideoFileClip(file_path).without_audio()
-        # Protita clip max 8 second cholbe jate sob scene dekha jay
         clip_dur = min(clip.duration, 8)
-        clip = clip.subclip(0, clip_dur).resize(height=1920)
+        clip = clip.subclip(0, clip_dur)
+        
+        # Full vertical 1080x1920 center crop
+        scale = max(target_w / clip.w, target_h / clip.h)
+        clip = clip.resize(scale)
+        clip = clip.crop(x_center=clip.w / 2, y_center=clip.h / 2, width=target_w, height=target_h)
+        
         clips.append(clip)
         total_dur += clip_dur
         idx += 1
 
-    final_video = concatenate_videoclips(clips, method="compose").subclip(0, audio.duration)
-    final_video = final_video.set_audio(audio)
+    bg_video = concatenate_videoclips(clips, method="compose").subclip(0, audio.duration)
+    overlay_clip = ImageClip(overlay_path).set_duration(audio.duration)
+
+    final_video = CompositeVideoClip([bg_video, overlay_clip]).set_audio(audio)
     
     output_path = "output_short.mp4"
     final_video.write_videofile(output_path, fps=24, codec="libx264", audio_codec="aac")
