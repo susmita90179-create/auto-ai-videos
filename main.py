@@ -37,7 +37,7 @@ def generate_script():
         f"सिर्फ बोलने वाली लाइनें लिखो, कोई हेडिंग, स्टार या इमोजी मत दो।"
     )
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt
     )
     return response.text.strip(), destination, service_type
