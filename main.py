@@ -48,20 +48,34 @@ async def generate_voice(text, output_file="voice.mp3"):
     communicate = edge_tts.Communicate(text, voice=chosen_voice)
     await communicate.save(output_file)
 
-def download_background_video(output_file="bg.mp4"):
+def download_background_videos(num_clips=4):
     api_key = os.environ["PIXABAY_API_KEY"]
-    query = random.choice(["cargo", "airplane", "delivery", "shipping", "logistics", "warehouse"])
-    url = f"https://pixabay.com/api/videos/?key={api_key}&q={query}&per_page=10"
-    res = requests.get(url).json()
+    queries = ["cargo", "airplane", "delivery", "shipping", "logistics", "warehouse"]
+    random.shuffle(queries)
     
-    hits = res.get("hits", [])
-    chosen_video = random.choice(hits)
-    video_url = chosen_video["videos"]["medium"]["url"]
+    video_urls = []
+    for query in queries:
+        if len(video_urls) >= num_clips:
+            break
+        url = f"https://pixabay.com/api/videos/?key={api_key}&q={query}&per_page=10"
+        res = requests.get(url).json()
+        hits = res.get("hits", [])
+        if hits:
+            chosen = random.choice(hits)
+            vid_url = chosen["videos"]["medium"]["url"]
+            if vid_url not in video_urls:
+                video_urls.append(vid_url)
+
+    downloaded_files = []
+    for i, vid_url in enumerate(video_urls):
+        filename = f"bg_{i}.mp4"
+        with requests.get(vid_url, stream=True) as r:
+            with open(filename, "wb") as f:
+                for chunk in r.iter_content(chunk_size=8192):
+                    f.write(chunk)
+        downloaded_files.append(filename)
     
-    with requests.get(video_url, stream=True) as r:
-        with open(output_file, "wb") as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                f.write(chunk)
+    return downloaded_files
 
 def upload_to_facebook(video_path, description):
     page_id = os.environ["FB_PAGE_ID"]
@@ -89,21 +103,26 @@ def main():
     print("Voice toiri hochhe...")
     asyncio.run(generate_voice(script))
 
-    print("Background video download hochhe...")
-    download_background_video()
+    print("Background videos download hochhe...")
+    video_files = download_background_videos(num_clips=4)
 
     print("Video render hochhe...")
     audio = AudioFileClip("voice.mp3")
-    video = VideoFileClip("bg.mp4").without_audio()
-
+    
     clips = []
     total_dur = 0
+    idx = 0
     while total_dur < audio.duration:
-        clips.append(video)
-        total_dur += video.duration
+        file_path = video_files[idx % len(video_files)]
+        clip = VideoFileClip(file_path).without_audio()
+        # Protita clip max 8 second cholbe jate sob scene dekha jay
+        clip_dur = min(clip.duration, 8)
+        clip = clip.subclip(0, clip_dur).resize(height=1920)
+        clips.append(clip)
+        total_dur += clip_dur
+        idx += 1
 
-    final_video = concatenate_videoclips(clips).subclip(0, audio.duration)
-    final_video = final_video.resize(height=1920)
+    final_video = concatenate_videoclips(clips, method="compose").subclip(0, audio.duration)
     final_video = final_video.set_audio(audio)
     
     output_path = "output_short.mp4"
@@ -114,7 +133,7 @@ def main():
         f"Siliguri se {destination} ke liye {service_type} Courier Service - Vegah Express!\n"
         f"Free Pickup | Safe Packing | Fast Priority Delivery\n"
         f"Call/WhatsApp: 9144515974\n"
-        f"Track your parcel: vegahex.info/track\n"
+        f"Visit: vegahex.info/\n"
         f"#VegahExpress #SiliguriCourier #CourierService #Siliguri #{destination.replace(' ', '')}"
     )
     upload_to_facebook(output_path, caption)
