@@ -2,8 +2,7 @@ name: Auto Facebook AI Video
 
 on:
   schedule:
-    # Daily 4 times: 9:30 AM, 1:30 PM, 5:30 PM, 9:30 PM IST
-    - cron: '0 4,8,12,16 * * *'
+    - cron: '30 3,7,11,15 * * *'
   workflow_dispatch:
 
 jobs:
