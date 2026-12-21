@@ -88,7 +88,7 @@ def create_overlay_image(destination, service_type, width=1080, height=1920):
 
     cta_text = "Free Pickup | Safe Packing | Bulk Priority"
     phone_text = "Call / WhatsApp: 9144515974"
-    web_text = "Visit: vegahex.info/"
+    web_text = "Visit: www.vegahex.info"
 
     bbox_c = draw.textbbox((0, 0), cta_text, font=font_cta)
     cw = bbox_c[2] - bbox_c[0]
@@ -274,7 +274,7 @@ def upload_to_facebook(video_path, destination, service_type):
         f"Siliguri se {destination} ke liye {service_type} Courier Service - Vegah Express!\n"
         "Free Pickup | Safe Packing | Fast Priority Delivery\n"
         "Call/WhatsApp: 9144515974\n"
-        "Visit: vegahex.info/\n"
+        "Visit: www.vegahex.info\n"
         f"#VegahExpress #SiliguriCourier #CourierService #Siliguri #{destination}"
     )
 
@@ -310,4 +310,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
