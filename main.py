@@ -26,25 +26,48 @@ CLIPS_DIR = "clips"
 AUDIO_FILE = "voiceover.mp3"
 OUTPUT_VIDEO = "output_short.mp4"
 
-# Domestic & International Destinations
+# ৪০টি আলাদা জায়গা (২৪টি International + ১৬টি Domestic ঘুরিয়ে-ফিরিয়ে)
 DESTINATIONS = [
     ("Australia", "International"),
-    ("Germany", "International"),
+    ("Delhi", "Domestic"),
     ("USA", "International"),
+    ("Germany", "International"),
+    ("Mumbai", "Domestic"),
     ("UK", "International"),
     ("Canada", "International"),
+    ("Chennai", "Domestic"),
     ("Dubai", "International"),
+    ("Bangalore", "Domestic"),
     ("Singapore", "International"),
     ("France", "International"),
-    ("Italy", "International"),
-    ("Chennai", "Domestic"),
-    ("Mumbai", "Domestic"),
-    ("Delhi", "Domestic"),
-    ("Bangalore", "Domestic"),
     ("Hyderabad", "Domestic"),
-    ("Pune", "Domestic"),
+    ("Italy", "International"),
     ("Kolkata", "Domestic"),
+    ("New Zealand", "International"),
+    ("Netherlands", "International"),
+    ("Pune", "Domestic"),
+    ("Japan", "International"),
     ("Ahmedabad", "Domestic"),
+    ("Saudi Arabia", "International"),
+    ("Qatar", "International"),
+    ("Jaipur", "Domestic"),
+    ("Switzerland", "International"),
+    ("Lucknow", "Domestic"),
+    ("Malaysia", "International"),
+    ("Spain", "International"),
+    ("Surat", "Domestic"),
+    ("Ireland", "International"),
+    ("Patna", "Domestic"),
+    ("Kuwait", "International"),
+    ("Oman", "International"),
+    ("Chandigarh", "Domestic"),
+    ("Sweden", "International"),
+    ("Guwahati", "Domestic"),
+    ("Thailand", "International"),
+    ("South Korea", "International"),
+    ("Bhubaneswar", "Domestic"),
+    ("Belgium", "International"),
+    ("Indore", "Domestic"),
 ]
 
 
@@ -59,8 +82,8 @@ def load_font(size):
     return ImageFont.load_default()
 
 
-def create_overlay_image(destination, service_type, width=1080, height=1920):
-    """ভিডিওর ওপরে VEGAH EXPRESS এবং নিচে ফোন নম্বর ও ওয়েবসাইটের ব্যানার তৈরি করে।"""
+def create_overlay_image(destination, service_type, mention_rate, width=1080, height=1920):
+    """ভিডিওর ওপরে VEGAH EXPRESS এবং নিচে রেট/ফোন নম্বর/ওয়েবসাইটের ব্যানার তৈরি করে।"""
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
@@ -70,7 +93,7 @@ def create_overlay_image(destination, service_type, width=1080, height=1920):
     font_sub = load_font(40)
 
     brand_text = "VEGAH EXPRESS"
-    sub_text = f"Siliguri to {destination} | {service_type} Priority"
+    sub_text = f"Siliguri to {destination} | {service_type} Courier"
 
     bbox_b = draw.textbbox((0, 0), brand_text, font=font_brand)
     bw = bbox_b[2] - bbox_b[0]
@@ -80,19 +103,26 @@ def create_overlay_image(destination, service_type, width=1080, height=1920):
     sw = bbox_s[2] - bbox_s[0]
     draw.text(((width - sw) / 2, 220), sub_text, font=font_sub, fill=(255, 255, 255, 255))
 
-    # Bottom Banner (Phone Number & Website - Reels UI-এর একটু ওপরে)
+    # Bottom Banner (Rate/CTA, Phone Number & Website)
     draw.rectangle([(40, 1480), (width - 40, 1710)], fill=(10, 25, 60, 220))
-    font_cta = load_font(42)
+    font_cta = load_font(38)
     font_phone = load_font(62)
     font_web = load_font(38)
 
-    cta_text = "Free Pickup | Safe Packing | Bulk Priority"
+    if mention_rate:
+        if service_type == "Domestic":
+            cta_text = "Domestic Starts Rs.20/kg | Free Pickup"
+        else:
+            cta_text = "International Starts Rs.500/kg | Free Pickup"
+    else:
+        cta_text = "Domestic & International | Free Pickup"
+
     phone_text = "Call / WhatsApp: 9144515974"
     web_text = "Visit: www.vegahex.info"
 
     bbox_c = draw.textbbox((0, 0), cta_text, font=font_cta)
     cw = bbox_c[2] - bbox_c[0]
-    draw.text(((width - cw) / 2, 1500), cta_text, font=font_cta, fill=(200, 230, 255, 255))
+    draw.text(((width - cw) / 2, 1502), cta_text, font=font_cta, fill=(200, 230, 255, 255))
 
     bbox_p = draw.textbbox((0, 0), phone_text, font=font_phone)
     pw = bbox_p[2] - bbox_p[0]
@@ -105,21 +135,33 @@ def create_overlay_image(destination, service_type, width=1080, height=1920):
     return np.array(img)
 
 
-def generate_script(destination, service_type):
+def generate_script(destination, service_type, mention_rate):
     """নির্বাচিত ডেস্টিনেশন অনুযায়ী Hindi voiceover script বানায়।"""
+    rate_instruction = ""
+    rate_fallback = ""
+    if mention_rate:
+        if service_type == "Domestic":
+            rate_instruction = "Also mention that Domestic courier rates start from just 20 rupees per kg. "
+            rate_fallback = "हमारी डोमेस्टिक कूरियर सर्विस सिर्फ 20 रुपये प्रति किलो से शुरू होती है। "
+        else:
+            rate_instruction = "Also mention that International courier rates start from just 500 rupees per kg. "
+            rate_fallback = "हमारी इंटरनेशनल कूरियर सर्विस सिर्फ 500 रुपये प्रति किलो से शुरू होती है। "
+
     prompt = (
         f"Write a short, energetic, professional 25-second Hindi promotional voiceover script "
-        f"(around 45 to 55 words) for 'Vegah Express' courier in Siliguri sending bulk parcels "
+        f"(around 45 to 55 words) for 'Vegah Express' courier in Siliguri sending parcels "
         f"from Siliguri to {destination} ({service_type} Priority Courier Service). "
-        f"Mention free doorstep pickup, safe packing, fast priority delivery, and call or WhatsApp 9144515974. "
+        f"Clearly mention that Vegah Express provides both Domestic and International courier services from Siliguri. "
+        f"{rate_instruction}"
+        f"Mention free doorstep pickup, safe packing, fast delivery, and call or WhatsApp 9144515974. "
         f"Do NOT include stage directions, brackets, emojis, hashtags, or speaker labels. "
         f"Output ONLY the spoken Hindi text in Devanagari script."
     )
 
     fallback_script = (
-        f"सिलीगुड़ी से {destination} के लिए बल्क पार्सल भेजना हो, तो चुनिए वेगाह एक्सप्रेस की फास्ट प्रायोरिटी सर्विस। "
-        f"फ्री डोरस्टेप पिकअप, सुरक्षित पैकिंग और तेज़ डिलीवरी के साथ आपका हर शिपमेंट रहता है बिल्कुल सेफ। "
-        f"आज ही कॉल या व्हाट्सएप करें 9144515974 पर, या विज़िट करें vegahex.info!"
+        f"सिलीगुड़ी से {destination} के लिए पार्सल भेजना हो, तो चुनिए वेगाह एक्सप्रेस। "
+        f"हमारे पास डोमेस्टिक और इंटरनेशनल दोनों कूरियर सर्विस उपलब्ध हैं। {rate_fallback}"
+        f"फ्री डोरस्टेप पिकअप, सुरक्षित पैकिंग और तेज़ डिलीवरी के लिए आज ही कॉल या व्हाट्सएप करें 9144515974 पर!"
     )
 
     if not GEMINI_API_KEY:
@@ -217,7 +259,7 @@ def fit_vertical_1080x1920(clip):
     return clip.resize((target_w, target_h))
 
 
-def build_video(clip_paths, destination, service_type, audio_path=AUDIO_FILE, output_path=OUTPUT_VIDEO):
+def build_video(clip_paths, destination, service_type, mention_rate, audio_path=AUDIO_FILE, output_path=OUTPUT_VIDEO):
     """৬টি ক্লিপ জোড়া লাগিয়ে ওপরে-নিচে ব্র্যান্ড ও ফোন নম্বর বসিয়ে ফাইনাল ভিডিও বানায়।"""
     audio = AudioFileClip(audio_path)
     total_duration = audio.duration + 0.5
@@ -240,7 +282,7 @@ def build_video(clip_paths, destination, service_type, audio_path=AUDIO_FILE, ou
     base_video = base_video.set_duration(audio.duration)
 
     # Text Overlay যোগ করা
-    overlay_array = create_overlay_image(destination, service_type)
+    overlay_array = create_overlay_image(destination, service_type, mention_rate)
     overlay_clip = ImageClip(overlay_array).set_duration(audio.duration)
 
     final_video = CompositeVideoClip([base_video, overlay_clip]).set_audio(audio)
@@ -264,18 +306,29 @@ def build_video(clip_paths, destination, service_type, audio_path=AUDIO_FILE, ou
     print(f"Video ready: {output_path}")
 
 
-def upload_to_facebook(video_path, destination, service_type):
+def upload_to_facebook(video_path, destination, service_type, mention_rate):
     """ঠিক আগের ফরম্যাটে ক্যাপশন দিয়ে VEGAH Express পেজে ভিডিও পোস্ট করে।"""
     if not FB_PAGE_ID or not FB_ACCESS_TOKEN:
         raise ValueError("FB_PAGE_ID ba FB_ACCESS_TOKEN secret set kora nei!")
 
     url = f"https://graph-video.facebook.com/v21.0/{FB_PAGE_ID}/videos"
+    dest_tag = destination.replace(" ", "")
+
+    rate_line = ""
+    if mention_rate:
+        if service_type == "Domestic":
+            rate_line = "Domestic Starting Rate: Rs. 20/kg*\n"
+        else:
+            rate_line = "International Starting Rate: Rs. 500/kg*\n"
+
     caption = (
         f"Siliguri se {destination} ke liye {service_type} Courier Service - Vegah Express!\n"
+        "Domestic & International Courier Available\n"
+        f"{rate_line}"
         "Free Pickup | Safe Packing | Fast Priority Delivery\n"
         "Call/WhatsApp: 9144515974\n"
         "Visit: www.vegahex.info\n"
-        f"#VegahExpress #SiliguriCourier #CourierService #Siliguri #{destination}"
+        f"#VegahExpress #SiliguriCourier #CourierService #Siliguri #{dest_tag}"
     )
 
     print("Facebook Page-e upload hochhe...")
@@ -298,14 +351,24 @@ def upload_to_facebook(video_path, destination, service_type):
 
 
 def main():
-    destination, service_type = random.choice(DESTINATIONS)
-    print(f"Selected Route: Siliguri -> {destination} ({service_type})")
+    # প্রতি রানে সিরিয়াল অনুযায়ী ৪০টি আলাদা জায়গা নেবে
+    run_number = os.environ.get("GITHUB_RUN_NUMBER")
+    if run_number and run_number.isdigit():
+        idx = int(run_number) % len(DESTINATIONS)
+        destination, service_type = DESTINATIONS[idx]
+    else:
+        destination, service_type = random.choice(DESTINATIONS)
 
-    script = generate_script(destination, service_type)
+    # র‍্যান্ডমলি প্রায় ৫০% ভিডিওতে রেট মেনশন করবে
+    mention_rate = random.choice([True, False])
+
+    print(f"Selected Route: Siliguri -> {destination} ({service_type}) | Mention Rate: {mention_rate}")
+
+    script = generate_script(destination, service_type, mention_rate)
     asyncio.run(generate_voice(script))
     clips = select_local_clips()
-    build_video(clips, destination, service_type)
-    upload_to_facebook(OUTPUT_VIDEO, destination, service_type)
+    build_video(clips, destination, service_type, mention_rate)
+    upload_to_facebook(OUTPUT_VIDEO, destination, service_type, mention_rate)
 
 
 if __name__ == "__main__":
