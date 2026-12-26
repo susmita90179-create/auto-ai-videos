@@ -5,6 +5,7 @@ import subprocess
 import time
 import requests
 import edge_tts
+from gtts import gTTS
 
 FB_ACCESS_TOKEN = os.environ.get("FB_ACCESS_TOKEN")
 FB_PAGE_ID = os.environ.get("FB_PAGE_ID", "862087436995735")
@@ -58,9 +59,25 @@ def get_audio_duration(audio_path: str) -> float:
     return float(out)
 
 
-async def generate_tts(text: str, voice: str, output_mp3: str):
+async def _edge_tts_save(text: str, voice: str, output_mp3: str):
     communicate = edge_tts.Communicate(text, voice, rate="+5%")
     await communicate.save(output_mp3)
+
+
+def generate_tts_safe(text: str, voice: str, output_mp3: str):
+    # 3bar edge-tts try korbe, fail korle automatic gTTS backup use korbe
+    for attempt in range(3):
+        try:
+            asyncio.run(_edge_tts_save(text, voice, output_mp3))
+            if os.path.exists(output_mp3) and os.path.getsize(output_mp3) > 1000:
+                return
+        except Exception as e:
+            print(f"⚠️ edge-tts attempt {attempt + 1} failed: {e}")
+            time.sleep(2 + attempt * 2)
+
+    print("🔄 Switching to gTTS (Google Hindi Voice) backup...")
+    tts = gTTS(text=text, lang="hi", slow=False)
+    tts.save(output_mp3)
 
 
 def escape_drawtext(text: str) -> str:
@@ -161,7 +178,7 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
         seg_video = f"scene_{idx}.mp4"
 
         print(f"🎬 Scene {idx + 1}: {clip_path}")
-        asyncio.run(generate_tts(script_text, voice, audio_path))
+        generate_tts_safe(script_text, voice, audio_path)
         duration = get_audio_duration(audio_path) + 0.3
 
         cmd = [
@@ -183,6 +200,7 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
         ]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         segment_files.append(seg_video)
+        time.sleep(1)  # Rate-limit erate 1 sec gap
 
     with open("concat_list.txt", "w") as f:
         for seg in segment_files:
@@ -273,7 +291,6 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
         print("⚠️ IG_USER_ID not set, skipping Instagram post.")
         return ""
 
-    # ১. সরাসরি Resumable Upload চেষ্টা করা
     create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
     create_resp = requests.post(
         create_url,
@@ -312,7 +329,6 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
         else:
             print(f"⚠️ Direct upload failed ({upload_resp.status_code}): {upload_resp.text}")
 
-    # ২. ব্যাকআপ: tmpfiles.org দিয়ে পাবলিক URL বানিয়ে আপলোড
     print("🔄 Trying tmpfiles.org backup for Instagram...")
     with open(video_path, "rb") as f:
         tmp_resp = requests.post(
