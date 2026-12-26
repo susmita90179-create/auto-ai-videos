@@ -236,46 +236,7 @@ def post_to_facebook_page(video_path: str, caption: str) -> str:
     return video_id
 
 
-def post_to_instagram_reels(video_path: str, caption: str) -> str:
-    if not IG_USER_ID:
-        print("⚠️ IG_USER_ID not set, skipping Instagram post.")
-        return ""
-
-    # ১. Resumable Upload Container তৈরি
-    create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
-    create_resp = requests.post(
-        create_url,
-        data={
-            "media_type": "REELS",
-            "upload_type": "resumable",
-            "caption": caption,
-            "share_to_feed": "true",
-            "access_token": FB_ACCESS_TOKEN,
-        },
-        timeout=60,
-    )
-    create_resp.raise_for_status()
-    create_data = create_resp.json()
-    creation_id = create_data["id"]
-    upload_uri = create_data["uri"]
-
-    # ২. সরাসরি লোকাল ভিডিও ফাইলটি Instagram-এ আপলোড করা
-    file_size = os.path.getsize(video_path)
-    with open(video_path, "rb") as f:
-        upload_resp = requests.post(
-            upload_uri,
-            headers={
-                "Authorization": f"OAuth {FB_ACCESS_TOKEN}",
-                "offset": "0",
-                "file_size": str(file_size),
-            },
-            data=f,
-            timeout=300,
-        )
-    upload_resp.raise_for_status()
-    print("📤 Video uploaded directly to Instagram!")
-
-    # ৩. প্রসেসিং শেষ হওয়া পর্যন্ত অপেক্ষা
+def wait_and_publish_ig(creation_id: str) -> str:
     status_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{creation_id}"
     for _ in range(30):
         status_resp = requests.get(
@@ -292,7 +253,6 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
             raise RuntimeError(f"Instagram processing failed: {data}")
         time.sleep(10)
 
-    # ৪. Reels পাবলিশ করা
     publish_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media_publish"
     publish_resp = requests.post(
         publish_url,
@@ -306,6 +266,78 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
     media_id = publish_resp.json().get("id")
     print(f"✅ Instagram Reels post successful! Media ID: {media_id}")
     return media_id
+
+
+def post_to_instagram_reels(video_path: str, caption: str) -> str:
+    if not IG_USER_ID:
+        print("⚠️ IG_USER_ID not set, skipping Instagram post.")
+        return ""
+
+    # ১. সরাসরি Resumable Upload চেষ্টা করা
+    create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
+    create_resp = requests.post(
+        create_url,
+        data={
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption,
+            "share_to_feed": "true",
+            "access_token": FB_ACCESS_TOKEN,
+        },
+        timeout=60,
+    )
+
+    if create_resp.ok and "uri" in create_resp.json():
+        create_data = create_resp.json()
+        creation_id = create_data["id"]
+        upload_uri = create_data["uri"]
+
+        with open(video_path, "rb") as f:
+            video_bytes = f.read()
+
+        upload_resp = requests.post(
+            upload_uri,
+            headers={
+                "Authorization": f"OAuth {FB_ACCESS_TOKEN}",
+                "offset": "0",
+                "file_size": str(len(video_bytes)),
+                "Content-Type": "application/octet-stream",
+            },
+            data=video_bytes,
+            timeout=300,
+        )
+        if upload_resp.ok:
+            print("📤 Video uploaded directly to Instagram!")
+            return wait_and_publish_ig(creation_id)
+        else:
+            print(f"⚠️ Direct upload failed ({upload_resp.status_code}): {upload_resp.text}")
+
+    # ২. ব্যাকআপ: tmpfiles.org দিয়ে পাবলিক URL বানিয়ে আপলোড
+    print("🔄 Trying tmpfiles.org backup for Instagram...")
+    with open(video_path, "rb") as f:
+        tmp_resp = requests.post(
+            "https://tmpfiles.org/api/v1/upload",
+            files={"file": f},
+            timeout=180,
+        )
+    tmp_resp.raise_for_status()
+    page_url = tmp_resp.json()["data"]["url"]
+    direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+    print(f"🔗 Backup URL: {direct_url}")
+
+    fallback_resp = requests.post(
+        create_url,
+        data={
+            "media_type": "REELS",
+            "video_url": direct_url,
+            "caption": caption,
+            "share_to_feed": "true",
+            "access_token": FB_ACCESS_TOKEN,
+        },
+        timeout=60,
+    )
+    fallback_resp.raise_for_status()
+    return wait_and_publish_ig(fallback_resp.json()["id"])
 
 
 if __name__ == "__main__":
