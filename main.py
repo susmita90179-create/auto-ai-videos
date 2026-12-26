@@ -218,36 +218,6 @@ def build_caption(destination: str, dest_type: str) -> str:
     )
 
 
-def get_public_video_url(fb_video_id: str, video_path: str) -> str:
-    # ১. সরাসরি Facebook-এ আপলোড হওয়া ভিডিও থেকে source URL নেওয়া
-    for _ in range(12):
-        resp = requests.get(
-            f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_video_id}",
-            params={"fields": "source", "access_token": FB_ACCESS_TOKEN},
-            timeout=30,
-        )
-        if resp.ok:
-            source_url = resp.json().get("source")
-            if source_url:
-                print("🔗 Got direct video URL from Facebook!")
-                return source_url
-        time.sleep(5)
-
-    # ২. ব্যাকআপ: tmpfiles.org
-    print("⚠️ Facebook source URL not ready, using tmpfiles.org backup...")
-    with open(video_path, "rb") as f:
-        resp = requests.post(
-            "https://tmpfiles.org/api/v1/upload",
-            files={"file": f},
-            timeout=180,
-        )
-    resp.raise_for_status()
-    page_url = resp.json()["data"]["url"]
-    direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
-    print(f"🔗 Backup Public Video URL: {direct_url}")
-    return direct_url
-
-
 def post_to_facebook_page(video_path: str, caption: str) -> str:
     url = f"https://graph.facebook.com/{GRAPH_VERSION}/{FB_PAGE_ID}/videos"
     with open(video_path, "rb") as video_file:
@@ -266,17 +236,18 @@ def post_to_facebook_page(video_path: str, caption: str) -> str:
     return video_id
 
 
-def post_to_instagram_reels(public_video_url: str, caption: str) -> str:
+def post_to_instagram_reels(video_path: str, caption: str) -> str:
     if not IG_USER_ID:
         print("⚠️ IG_USER_ID not set, skipping Instagram post.")
         return ""
 
+    # ১. Resumable Upload Container তৈরি
     create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
     create_resp = requests.post(
         create_url,
         data={
             "media_type": "REELS",
-            "video_url": public_video_url,
+            "upload_type": "resumable",
             "caption": caption,
             "share_to_feed": "true",
             "access_token": FB_ACCESS_TOKEN,
@@ -284,8 +255,27 @@ def post_to_instagram_reels(public_video_url: str, caption: str) -> str:
         timeout=60,
     )
     create_resp.raise_for_status()
-    creation_id = create_resp.json()["id"]
+    create_data = create_resp.json()
+    creation_id = create_data["id"]
+    upload_uri = create_data["uri"]
 
+    # ২. সরাসরি লোকাল ভিডিও ফাইলটি Instagram-এ আপলোড করা
+    file_size = os.path.getsize(video_path)
+    with open(video_path, "rb") as f:
+        upload_resp = requests.post(
+            upload_uri,
+            headers={
+                "Authorization": f"OAuth {FB_ACCESS_TOKEN}",
+                "offset": "0",
+                "file_size": str(file_size),
+            },
+            data=f,
+            timeout=300,
+        )
+    upload_resp.raise_for_status()
+    print("📤 Video uploaded directly to Instagram!")
+
+    # ৩. প্রসেসিং শেষ হওয়া পর্যন্ত অপেক্ষা
     status_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{creation_id}"
     for _ in range(30):
         status_resp = requests.get(
@@ -302,6 +292,7 @@ def post_to_instagram_reels(public_video_url: str, caption: str) -> str:
             raise RuntimeError(f"Instagram processing failed: {data}")
         time.sleep(10)
 
+    # ৪. Reels পাবলিশ করা
     publish_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media_publish"
     publish_resp = requests.post(
         publish_url,
@@ -324,6 +315,5 @@ if __name__ == "__main__":
     video_path = build_synced_video(dest_en, dest_hi, dest_type)
     caption = build_caption(dest_en, dest_type)
 
-    fb_video_id = post_to_facebook_page(video_path, caption)
-    public_url = get_public_video_url(fb_video_id, video_path)
-    post_to_instagram_reels(public_url, caption)
+    post_to_facebook_page(video_path, caption)
+    post_to_instagram_reels(video_path, caption)
