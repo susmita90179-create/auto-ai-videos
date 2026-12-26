@@ -1,5 +1,7 @@
 import os
+import random
 import time
+import urllib.parse
 import requests
 
 FB_ACCESS_TOKEN = os.environ.get("FB_ACCESS_TOKEN")
@@ -7,6 +9,25 @@ FB_PAGE_ID = os.environ.get("FB_PAGE_ID", "862087436995735")
 IG_USER_ID = os.environ.get("IG_USER_ID")  # 17841461150143603
 WHATSAPP_NUMBER = "+91 9144515974"
 GRAPH_VERSION = "v27.0"
+
+CLIPS_DIR = "clips"
+GITHUB_RAW_BASE = (
+    "https://raw.githubusercontent.com/susmita90179-create/auto-ai-videos/main/clips/"
+)
+
+# Tomar destination list — protibar random ekta select hobe
+DESTINATIONS = [
+    "Australia",
+    "USA",
+    "Canada",
+    "UK",
+    "Germany",
+    "France",
+    "Belgium",
+    "Delhi",
+    "Mumbai",
+    "Bangalore",
+]
 
 
 def build_caption(destination: str) -> str:
@@ -22,6 +43,16 @@ def build_caption(destination: str) -> str:
         f"#ParcelDelivery #AirCargo #WorldwideShipping #ExportFromIndia "
         f"#DoorToDoorDelivery #ShippingTo{clean_dest} #ViralReels #ReelsIndia"
     )
+
+
+def pick_random_video() -> tuple[str, str]:
+    files = [f for f in os.listdir(CLIPS_DIR) if f.lower().endswith(".mp4")]
+    if not files:
+        raise FileNotFoundError(f"'{CLIPS_DIR}' folder-e kono .mp4 video pawa jayni!")
+    chosen = random.choice(files)
+    local_path = os.path.join(CLIPS_DIR, chosen)
+    public_url = GITHUB_RAW_BASE + urllib.parse.quote(chosen)
+    return local_path, public_url
 
 
 def post_to_facebook_page(video_path: str, caption: str) -> str:
@@ -96,10 +127,10 @@ def post_to_instagram_reels(public_video_url: str, caption: str) -> str:
 
 
 if __name__ == "__main__":
-    # উদাহরণ: তোমার ভিডিও জেনারেটর বা লিস্ট থেকে destination, local path এবং public URL বসাবে
-    destination = "Australia"
-    local_video_path = "output.mp4"
-    public_video_url = "https://vegahex.info/videos/output.mp4"  # Instagram-এর জন্য পাবলিক URL
+    destination = random.choice(DESTINATIONS)
+    local_video_path, public_video_url = pick_random_video()
+    print(f"🎬 Selected video: {local_video_path}")
+    print(f"📍 Destination: Siliguri to {destination}")
 
     caption = build_caption(destination)
     post_to_facebook_page(local_video_path, caption)
