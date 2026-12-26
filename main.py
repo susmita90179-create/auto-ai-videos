@@ -65,7 +65,6 @@ async def _edge_tts_save(text: str, voice: str, output_mp3: str):
 
 
 def generate_tts_safe(text: str, voice: str, output_mp3: str):
-    # 3bar edge-tts try korbe, fail korle automatic gTTS backup use korbe
     for attempt in range(3):
         try:
             asyncio.run(_edge_tts_save(text, voice, output_mp3))
@@ -141,32 +140,32 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
     web_txt = escape_drawtext("Track: vegahex.info/track")
 
     vf_filters = [
-        "scale=1080:1920:force_original_aspect_ratio=increase",
-        "crop=1080:1920",
+        "scale=720:1280:force_original_aspect_ratio=increase",
+        "crop=720:1280",
         "fps=30",
         "format=yuv420p",
         (
-            f"drawtext=fontfile={FONT_PATH}:text='{title_txt}':fontcolor=white:fontsize=72:"
-            f"box=1:boxcolor=0x002B5B@0.85:boxborderw=22:x=(w-text_w)/2:y=110"
+            f"drawtext=fontfile={FONT_PATH}:text='{title_txt}':fontcolor=white:fontsize=48:"
+            f"box=1:boxcolor=0x002B5B@0.85:boxborderw=15:x=(w-text_w)/2:y=75"
         ),
         (
-            f"drawtext=fontfile={FONT_PATH}:text='{route_txt}':fontcolor=yellow:fontsize=52:"
-            f"box=1:boxcolor=black@0.75:boxborderw=16:x=(w-text_w)/2:y=225"
+            f"drawtext=fontfile={FONT_PATH}:text='{route_txt}':fontcolor=yellow:fontsize=36:"
+            f"box=1:boxcolor=black@0.75:boxborderw=12:x=(w-text_w)/2:y=155"
         ),
         (
-            f"drawtext=fontfile={FONT_PATH}:text='{phone_txt}':fontcolor=white:fontsize=52:"
-            f"box=1:boxcolor=0x008000@0.85:boxborderw=18:x=(w-text_w)/2:y=h-290"
+            f"drawtext=fontfile={FONT_PATH}:text='{phone_txt}':fontcolor=white:fontsize=36:"
+            f"box=1:boxcolor=0x008000@0.85:boxborderw=12:x=(w-text_w)/2:y=h-195"
         ),
         (
-            f"drawtext=fontfile={FONT_PATH}:text='{web_txt}':fontcolor=white:fontsize=38:"
-            f"box=1:boxcolor=black@0.75:boxborderw=12:x=(w-text_w)/2:y=h-195"
+            f"drawtext=fontfile={FONT_PATH}:text='{web_txt}':fontcolor=white:fontsize=26:"
+            f"box=1:boxcolor=black@0.75:boxborderw=8:x=(w-text_w)/2:y=h-130"
         ),
     ]
 
     if mention_price:
         vf_filters.append(
-            f"drawtext=fontfile={FONT_PATH}:text='{price_txt}':fontcolor=white:fontsize=42:"
-            f"box=1:boxcolor=0xD9381E@0.88:boxborderw=16:x=(w-text_w)/2:y=h-385"
+            f"drawtext=fontfile={FONT_PATH}:text='{price_txt}':fontcolor=white:fontsize=28:"
+            f"box=1:boxcolor=0xD9381E@0.88:boxborderw=10:x=(w-text_w)/2:y=h-260"
         )
 
     vf_string = ",".join(vf_filters)
@@ -192,15 +191,17 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
             "-map", "1:a:0",
             "-c:v", "libx264",
             "-preset", "veryfast",
+            "-crf", "28",
             "-c:a", "aac",
             "-b:a", "128k",
             "-ar", "44100",
+            "-ac", "2",
             "-shortest",
             seg_video,
         ]
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         segment_files.append(seg_video)
-        time.sleep(1)  # Rate-limit erate 1 sec gap
+        time.sleep(1)
 
     with open("concat_list.txt", "w") as f:
         for seg in segment_files:
@@ -212,10 +213,12 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
         "-safe", "0",
         "-i", "concat_list.txt",
         "-c", "copy",
+        "-movflags", "+faststart",
         FINAL_VIDEO,
     ]
     subprocess.run(concat_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"✅ Final synced video created: {FINAL_VIDEO}")
+    size_mb = os.path.getsize(FINAL_VIDEO) / (1024 * 1024)
+    print(f"✅ Final synced video created: {FINAL_VIDEO} ({size_mb:.2f} MB)")
     return FINAL_VIDEO
 
 
@@ -254,82 +257,12 @@ def post_to_facebook_page(video_path: str, caption: str) -> str:
     return video_id
 
 
-def wait_and_publish_ig(creation_id: str) -> str:
-    status_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{creation_id}"
-    for _ in range(30):
-        status_resp = requests.get(
-            status_url,
-            params={"fields": "status_code,status", "access_token": FB_ACCESS_TOKEN},
-            timeout=30,
-        )
-        status_resp.raise_for_status()
-        data = status_resp.json()
-        status_code = data.get("status_code")
-        if status_code == "FINISHED":
-            break
-        if status_code == "ERROR":
-            raise RuntimeError(f"Instagram processing failed: {data}")
-        time.sleep(10)
-
-    publish_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media_publish"
-    publish_resp = requests.post(
-        publish_url,
-        data={
-            "creation_id": creation_id,
-            "access_token": FB_ACCESS_TOKEN,
-        },
-        timeout=60,
-    )
-    publish_resp.raise_for_status()
-    media_id = publish_resp.json().get("id")
-    print(f"✅ Instagram Reels post successful! Media ID: {media_id}")
-    return media_id
-
-
 def post_to_instagram_reels(video_path: str, caption: str) -> str:
     if not IG_USER_ID:
         print("⚠️ IG_USER_ID not set, skipping Instagram post.")
         return ""
 
-    create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
-    create_resp = requests.post(
-        create_url,
-        data={
-            "media_type": "REELS",
-            "upload_type": "resumable",
-            "caption": caption,
-            "share_to_feed": "true",
-            "access_token": FB_ACCESS_TOKEN,
-        },
-        timeout=60,
-    )
-
-    if create_resp.ok and "uri" in create_resp.json():
-        create_data = create_resp.json()
-        creation_id = create_data["id"]
-        upload_uri = create_data["uri"]
-
-        with open(video_path, "rb") as f:
-            video_bytes = f.read()
-
-        upload_resp = requests.post(
-            upload_uri,
-            headers={
-                "Authorization": f"OAuth {FB_ACCESS_TOKEN}",
-                "offset": "0",
-                "file_size": str(len(video_bytes)),
-                "Content-Type": "application/octet-stream",
-            },
-            data=video_bytes,
-            timeout=300,
-        )
-        if upload_resp.ok:
-            print("📤 Video uploaded directly to Instagram!")
-            return wait_and_publish_ig(creation_id)
-        else:
-            print(f"⚠️ Direct upload failed ({upload_resp.status_code}): {upload_resp.text}")
-
-    print("🔄 Trying tmpfiles.org backup for Instagram...")
+    print("📤 Uploading video to tmpfiles.org for Instagram...")
     with open(video_path, "rb") as f:
         tmp_resp = requests.post(
             "https://tmpfiles.org/api/v1/upload",
@@ -339,9 +272,10 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
     tmp_resp.raise_for_status()
     page_url = tmp_resp.json()["data"]["url"]
     direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
-    print(f"🔗 Backup URL: {direct_url}")
+    print(f"🔗 Public Video URL: {direct_url}")
 
-    fallback_resp = requests.post(
+    create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
+    create_resp = requests.post(
         create_url,
         data={
             "media_type": "REELS",
@@ -352,8 +286,46 @@ def post_to_instagram_reels(video_path: str, caption: str) -> str:
         },
         timeout=60,
     )
-    fallback_resp.raise_for_status()
-    return wait_and_publish_ig(fallback_resp.json()["id"])
+    if not create_resp.ok:
+        raise RuntimeError(f"Instagram container creation failed: {create_resp.text}")
+    creation_id = create_resp.json()["id"]
+
+    status_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{creation_id}"
+    finished = False
+    for i in range(30):
+        status_resp = requests.get(
+            status_url,
+            params={"fields": "status_code,status", "access_token": FB_ACCESS_TOKEN},
+            timeout=30,
+        )
+        status_resp.raise_for_status()
+        data = status_resp.json()
+        status_code = data.get("status_code")
+        print(f"⏳ IG status ({i + 1}/30): {status_code}")
+        if status_code == "FINISHED":
+            finished = True
+            break
+        if status_code == "ERROR":
+            raise RuntimeError(f"Instagram processing failed: {data}")
+        time.sleep(10)
+
+    if not finished:
+        raise RuntimeError("Instagram video processing timed out (not FINISHED).")
+
+    publish_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media_publish"
+    publish_resp = requests.post(
+        publish_url,
+        data={
+            "creation_id": creation_id,
+            "access_token": FB_ACCESS_TOKEN,
+        },
+        timeout=60,
+    )
+    if not publish_resp.ok:
+        raise RuntimeError(f"Instagram publish failed: {publish_resp.text}")
+    media_id = publish_resp.json().get("id")
+    print(f"✅ Instagram Reels post successful! Media ID: {media_id}")
+    return media_id
 
 
 if __name__ == "__main__":
