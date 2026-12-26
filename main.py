@@ -13,7 +13,8 @@ IG_USER_ID = os.environ.get("IG_USER_ID")
 WHATSAPP_NUMBER = "+91 9144515974"
 GRAPH_VERSION = "v27.0"
 CLIPS_DIR = "clips"
-FINAL_VIDEO = "final_reel.mp4"
+FINAL_VIDEO = "latest_reel.mp4"
+GITHUB_REPO = "susmita90179-create/auto-ai-videos"
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 VOICES = [
@@ -191,7 +192,7 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
             "-map", "1:a:0",
             "-c:v", "libx264",
             "-preset", "veryfast",
-            "-crf", "28",
+            "-crf", "26",
             "-c:a", "aac",
             "-b:a", "128k",
             "-ar", "44100",
@@ -207,12 +208,22 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
         for seg in segment_files:
             f.write(f"file '{seg}'\n")
 
+    # Instagram-এর জন্য একদম ক্লিন স্ট্রিম ও faststart সহ ফাইনাল এনকোড
     concat_cmd = [
         "ffmpeg", "-y",
         "-f", "concat",
         "-safe", "0",
         "-i", "concat_list.txt",
-        "-c", "copy",
+        "-c:v", "libx264",
+        "-profile:v", "high",
+        "-level", "4.0",
+        "-pix_fmt", "yuv420p",
+        "-preset", "veryfast",
+        "-crf", "26",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ar", "44100",
+        "-ac", "2",
         "-movflags", "+faststart",
         FINAL_VIDEO,
     ]
@@ -220,6 +231,21 @@ def build_synced_video(dest_en: str, dest_hi: str, dest_type: str) -> str:
     size_mb = os.path.getsize(FINAL_VIDEO) / (1024 * 1024)
     print(f"✅ Final synced video created: {FINAL_VIDEO} ({size_mb:.2f} MB)")
     return FINAL_VIDEO
+
+
+def push_video_to_github_and_get_url(video_path: str) -> str:
+    """ভিডিওটি GitHub repo-তে পুশ করে ফাস্ট raw.githubusercontent.com লিংক তৈরি করে।"""
+    subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
+    subprocess.run(["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"], check=True)
+    subprocess.run(["git", "add", "-f", video_path], check=True)
+    subprocess.run(["git", "commit", "-m", "Update latest reel for Instagram"], check=True)
+    subprocess.run(["git", "push"], check=True)
+
+    commit_sha = subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip()
+    raw_url = f"https://raw.githubusercontent.com/{GITHUB_REPO}/{commit_sha}/{video_path}"
+    print(f"🔗 GitHub Public Video URL: {raw_url}")
+    time.sleep(5)  # GitHub CDN ready হওয়ার জন্য ৫ সেকেন্ড অপেক্ষা
+    return raw_url
 
 
 def build_caption(destination: str, dest_type: str) -> str:
@@ -257,29 +283,17 @@ def post_to_facebook_page(video_path: str, caption: str) -> str:
     return video_id
 
 
-def post_to_instagram_reels(video_path: str, caption: str) -> str:
+def post_to_instagram_reels(public_video_url: str, caption: str) -> str:
     if not IG_USER_ID:
         print("⚠️ IG_USER_ID not set, skipping Instagram post.")
         return ""
-
-    print("📤 Uploading video to tmpfiles.org for Instagram...")
-    with open(video_path, "rb") as f:
-        tmp_resp = requests.post(
-            "https://tmpfiles.org/api/v1/upload",
-            files={"file": f},
-            timeout=180,
-        )
-    tmp_resp.raise_for_status()
-    page_url = tmp_resp.json()["data"]["url"]
-    direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
-    print(f"🔗 Public Video URL: {direct_url}")
 
     create_url = f"https://graph.facebook.com/{GRAPH_VERSION}/{IG_USER_ID}/media"
     create_resp = requests.post(
         create_url,
         data={
             "media_type": "REELS",
-            "video_url": direct_url,
+            "video_url": public_video_url,
             "caption": caption,
             "share_to_feed": "true",
             "access_token": FB_ACCESS_TOKEN,
@@ -336,4 +350,5 @@ if __name__ == "__main__":
     caption = build_caption(dest_en, dest_type)
 
     post_to_facebook_page(video_path, caption)
-    post_to_instagram_reels(video_path, caption)
+    public_url = push_video_to_github_and_get_url(video_path)
+    post_to_instagram_reels(public_url, caption)
