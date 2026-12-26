@@ -18,10 +18,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
+      - name: Install FFmpeg & Python Dependencies
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
           python -m pip install --upgrade pip
-          pip install requests
+          pip install requests edge-tts
 
       - name: Run Auto Poster
         env:
