@@ -218,18 +218,34 @@ def build_caption(destination: str, dest_type: str) -> str:
     )
 
 
-def upload_temp_public_video(video_path: str) -> str:
+def get_public_video_url(fb_video_id: str, video_path: str) -> str:
+    # ১. সরাসরি Facebook-এ আপলোড হওয়া ভিডিও থেকে source URL নেওয়া
+    for _ in range(12):
+        resp = requests.get(
+            f"https://graph.facebook.com/{GRAPH_VERSION}/{fb_video_id}",
+            params={"fields": "source", "access_token": FB_ACCESS_TOKEN},
+            timeout=30,
+        )
+        if resp.ok:
+            source_url = resp.json().get("source")
+            if source_url:
+                print("🔗 Got direct video URL from Facebook!")
+                return source_url
+        time.sleep(5)
+
+    # ২. ব্যাকআপ: tmpfiles.org
+    print("⚠️ Facebook source URL not ready, using tmpfiles.org backup...")
     with open(video_path, "rb") as f:
         resp = requests.post(
-            "https://catbox.moe/user/api.php",
-            data={"reqtype": "fileupload"},
-            files={"fileToUpload": f},
+            "https://tmpfiles.org/api/v1/upload",
+            files={"file": f},
             timeout=180,
         )
     resp.raise_for_status()
-    public_url = resp.text.strip()
-    print(f"🔗 Public Video URL for Instagram: {public_url}")
-    return public_url
+    page_url = resp.json()["data"]["url"]
+    direct_url = page_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+    print(f"🔗 Backup Public Video URL: {direct_url}")
+    return direct_url
 
 
 def post_to_facebook_page(video_path: str, caption: str) -> str:
@@ -308,6 +324,6 @@ if __name__ == "__main__":
     video_path = build_synced_video(dest_en, dest_hi, dest_type)
     caption = build_caption(dest_en, dest_type)
 
-    post_to_facebook_page(video_path, caption)
-    public_url = upload_temp_public_video(video_path)
+    fb_video_id = post_to_facebook_page(video_path, caption)
+    public_url = get_public_video_url(fb_video_id, video_path)
     post_to_instagram_reels(public_url, caption)
